@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "id": "match-1001-ft",
+      "type": "match_result",
+      "published_at": "2026-12-06T17:05:00Z",
+      "headline": "North City 2-1 East United (FT)",
+      "event_key": "demo-league:2026-12-06:north-city:east-united",
+      "league": "demo-league",
+      "data": {"home_team": "North City", "away_team": "East United", "home_score": 2, "away_score": 1,
+               "status": "FT", "competition": "Demo League", "home_team_id": "T1", "away_team_id": "T2"}
+    },
+    {
+      "id": "fixture-1002",
+      "type": "fixture",
+      "published_at": "2026-12-06T09:00:00Z",
+      "headline": "West Rovers v South Athletic preview",
+      "event_key": "demo-league:2027-01-10:west-rovers:south-athletic",
+      "league": "demo-league",
+      "data": {"home_team": "West Rovers", "away_team": "South Athletic", "kickoff": "2027-01-10T15:00:00Z",
+               "venue": "Rovers Park", "competition": "Demo League"}
+    }
+  ],
+  "next_cursor": "c-0002"
+}

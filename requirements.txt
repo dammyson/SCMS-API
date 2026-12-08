@@ -1,0 +1,21 @@
+# Pinned versions verified with the test suite (Python 3.13). See pyproject.toml for ranges.
+alembic==1.20.1
+anthropic==2.17.0
+boto3==1.44.19
+celery[redis]==5.7.0
+cryptography==51.0.1
+email-validator==2.4.0
+fastapi==0.165.2
+feedparser==6.0.14
+httpx==0.29.0
+Jinja2==3.1.6
+pillow==13.0.0
+psycopg[binary]==3.3.9
+pydantic==2.14.4
+pydantic-settings==2.16.4
+PyJWT==2.15.1
+python-multipart==0.0.34
+redis==8.2.0
+SQLAlchemy==2.1.10
+uvicorn[standard]==0.55.0
+packaging>=24
