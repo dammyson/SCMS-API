@@ -113,6 +113,8 @@ def generate_user_prompt(ctx: dict) -> str:
     return "\n\n".join([
         f"Write a {ctx['category']} post in language '{ctx['language']}' for platforms: "
         f"{', '.join(ctx['platforms'])}.",
+        *([f"This is a roundup of {ctx['roundup_games']} games: every caption must cover every game in the "
+           "facts (one short line each, e.g. 'Home 2-1 Away'), not just one."] if ctx.get("roundup_games") else []),
         _tag("facts", ctx["claims"]),
         _tag("brand", {"name": ctx["brand_name"], "rumor_label": ctx["rumor_label"],
                        "developing_label": ctx["developing_label"]}),

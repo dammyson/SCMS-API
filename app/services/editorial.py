@@ -31,6 +31,7 @@ from app.models import (
     Asset,
     BrandSettings,
     Claim,
+    ClaimEvidence,
     Draft,
     PublishJob,
     Revision,
@@ -80,6 +81,64 @@ def usable_claims(db: Session, story_id: uuid.UUID) -> list[Claim]:
             or (c.status == ClaimStatus.rumor and c.decided_by and c.label == "rumor")]
 
 
+ROUNDUP_CLAIM_TYPES = ("score", "fixture")
+
+
+def build_roundup(db: Session, story_ids: list[uuid.UUID], title: str | None, user_id: uuid.UUID) -> Story:
+    """Create a roundup story from several games without changing them.
+
+    Each game's usable score (or, failing that, fixture) claim is copied with its evidence, keeping
+    its verification status and timestamp, so the roundup post is held to the same fact checks as a
+    single-game post: every number must be backed by one of these claims.
+    """
+    picked: list[tuple[Story, Claim]] = []
+    skipped: list[str] = []
+    for sid in story_ids:
+        story = db.get(Story, sid)
+        if not story or story.state in (StoryState.rejected, StoryState.merged):
+            raise ValidationFailed("One of the chosen stories no longer exists or was rejected.",
+                                   code="ROUNDUP_STORY_INVALID")
+        claims = usable_claims(db, sid)
+        best = next((c for t in ROUNDUP_CLAIM_TYPES for c in claims if c.claim_type == t), None)
+        if best:
+            picked.append((story, best))
+        else:
+            skipped.append(story.title)
+    if len(picked) < 2:
+        raise ValidationFailed(
+            "A roundup needs at least two games with a verified score or fixture."
+            + (f" Without one: {', '.join(skipped[:5])}." if skipped else ""),
+            code="ROUNDUP_TOO_FEW")
+    kind = "Results" if all(c.claim_type == "score" for _, c in picked) else "Fixtures"
+    leagues = {s.league_id for s, _ in picked}
+    sports = {s.sport_id for s, _ in picked}
+    roundup = Story(
+        title=(title or f"{kind} roundup: {len(picked)} games")[:200], category="result",
+        sport_id=sports.pop() if len(sports) == 1 else None,
+        league_id=leagues.pop() if len(leagues) == 1 else None,
+        state=StoryState.verified, priority=max(s.priority for s, _ in picked),
+        entities={"roundup_of": [str(s.id) for s, _ in picked], "skipped": skipped},
+    )
+    db.add(roundup)
+    db.flush()
+    items: set[uuid.UUID] = set()
+    for i, (_story, c) in enumerate(picked, 1):
+        copy = Claim(story_id=roundup.id, fact_key=f"game{i}.{c.fact_key}"[:128], claim_type=c.claim_type,
+                     value_json=dict(c.value_json), status=c.status, confidence=c.confidence, valid_at=c.valid_at,
+                     contradiction=False, is_opinion=c.is_opinion, label=c.label, decided_by=c.decided_by,
+                     decision_reason=c.decision_reason)
+        copy.evidence = [ClaimEvidence(item_id=e.item_id, excerpt_locator=dict(e.excerpt_locator or {}),
+                                       independence_group=e.independence_group, value_json=dict(e.value_json or {}),
+                                       contradicts=e.contradicts, source_tier=e.source_tier)
+                         for e in c.evidence]
+        db.add(copy)
+        items |= {e.item_id for e in c.evidence}
+    for item_id in items:
+        db.add(StoryItem(story_id=roundup.id, item_id=item_id, added_by=user_id, method="manual"))
+    db.flush()
+    return roundup
+
+
 def attribution_for(db: Session, story_id: uuid.UUID, claims: list[Claim]) -> str | None:
     item_ids = {e.item_id for c in claims for e in c.evidence}
     if not item_ids:
@@ -109,6 +168,8 @@ def _generation_context(db: Session, draft: Draft) -> tuple[Story, list[Claim], 
            "claims": claim_payload, "brand_name": brand.name, "rumor_label": brand.rumor_label,
            "developing_label": brand.developing_label, "source_context": source_context,
            "story_title": story.title}
+    if (story.entities or {}).get("roundup_of"):
+        ctx["roundup_games"] = len(claims)
     return story, claims, ctx, claim_payload
 
 

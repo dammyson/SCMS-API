@@ -23,6 +23,7 @@ from app.schemas import (
     JobAccepted,
     MergeIn,
     Page,
+    RoundupIn,
     SourceItemOut,
     SplitIn,
     StoryDetail,
@@ -108,6 +109,19 @@ def patch_story(story_id: uuid.UUID, body: StoryPatch, db: DB,
     audit(db, actor_id=user.id, action="story.updated", entity_type="story", entity_id=story.id,
           summary={"before": {k: str(v) for k, v in before.items()}, "after": {k: str(v) for k, v in changes.items()},
                    "reason": body.reason})
+    db.commit()
+    return _detail(db, story)
+
+
+@router.post("/stories/roundup", response_model=StoryDetail, status_code=201)
+def create_roundup(body: RoundupIn, db: DB, user: Annotated[User, Depends(require(P.stories_write))]):
+    """A new story holding copies of several games' verified scores/fixtures, for one roundup post.
+
+    The original stories are untouched, so each game can still get its own post.
+    """
+    story = editorial.build_roundup(db, list(dict.fromkeys(body.story_ids)), body.title, user.id)
+    audit(db, actor_id=user.id, action="story.roundup_created", entity_type="story", entity_id=story.id,
+          summary={"games": len(story.entities.get("roundup_of", [])), "title": story.title})
     db.commit()
     return _detail(db, story)
 

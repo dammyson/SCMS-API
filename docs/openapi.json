@@ -1294,6 +1294,66 @@
         }
       }
     },
+    "/api/v1/stories/roundup": {
+      "post": {
+        "tags": [
+          "stories"
+        ],
+        "summary": "Create Roundup",
+        "description": "A new story holding copies of several games' verified scores/fixtures, for one roundup post.\n\nThe original stories are untouched, so each game can still get its own post.",
+        "operationId": "create_roundup_api_v1_stories_roundup_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoundupIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stories/{story_id}/merge": {
       "post": {
         "tags": [
@@ -9624,6 +9684,38 @@
         },
         "type": "object",
         "title": "RightsPolicy"
+      },
+      "RoundupIn": {
+        "properties": {
+          "story_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 2,
+            "title": "Story Ids"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "story_ids"
+        ],
+        "title": "RoundupIn",
+        "description": "Games to collect into one roundup post (each needs a verified score or fixture)."
       },
       "SocialAccountOut": {
         "properties": {

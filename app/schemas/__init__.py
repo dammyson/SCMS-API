@@ -355,6 +355,12 @@ class MergeIn(BaseModel):
     reason: str | None = None
 
 
+class RoundupIn(BaseModel):
+    """Games to collect into one roundup post (each needs a verified score or fixture)."""
+    story_ids: list[uuid.UUID] = Field(min_length=2, max_length=12)
+    title: str | None = Field(default=None, max_length=200)
+
+
 class SplitIn(BaseModel):
     item_ids: list[uuid.UUID] = Field(min_length=1)
     title: str | None = None

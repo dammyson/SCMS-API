@@ -191,3 +191,25 @@ DEFAULT_TEMPLATES += [
         },
     },
 ]
+
+DEFAULT_TEMPLATES.append({
+    "slug": "sf_roundup_v1", "name": "SportFlux · Results roundup", "category": "roundup",
+    "field_schema": {"fields": {
+        "title": {"type": "string", "required": False, "max_length": 24},
+        "competition": {"type": "string", "required": False, "max_length": 40},
+        "date": {"type": "string", "required": False, "max_length": 20},
+        **{f"g{i}": {"type": "string", "required": i <= 2, "max_length": 48} for i in range(1, 9)},
+    }},
+    "render_config": {
+        "ratios": RATIOS,
+        "html": _tmpl("<div class='wrap'><div class='tag'>{{f.title or 'RESULTS'}}</div>"
+                      "{% for k in ['g1','g2','g3','g4','g5','g6','g7','g8'] %}{% if f[k] %}"
+                      "<div class='mid' style='font-size:{{(height*0.04)|int}}px'>{{f[k]}}</div>"
+                      "{% endif %}{% endfor %}</div>"),
+        "layout": [
+            {"field": "title", "y": 0.1, "size": 0.05, "color": "accent"},
+            *[{"field": f"g{i}", "y": 0.2 + 0.08 * (i - 1), "size": 0.04} for i in range(1, 9)],
+            {"brand": "name", "y": 0.91, "size": 0.04, "color": "bg"},
+        ],
+    },
+})
