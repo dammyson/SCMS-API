@@ -26,4 +26,6 @@ def purge_expired(db: Session) -> dict:
                                                 Asset.clearance == AssetClearance.cleared)):
         asset.clearance = AssetClearance.expired  # no longer eligible for publishing
         expired += 1
-    return {"items_purged": purged, "assets_expired": expired}
+    from app.services.x_discovery import purge_expired_posts
+
+    return {"items_purged": purged, "assets_expired": expired, "x_posts_purged": purge_expired_posts(db)}

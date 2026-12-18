@@ -112,6 +112,9 @@ class Settings(BaseSettings):
 
     # --- rendering ----------------------------------------------------------
     render_engine: Literal["pillow", "playwright"] = "pillow"
+    # The web app's production build (its dist folder). When set, automated drafts get their card
+    # drawn from the app's own designs (SportFlux) in headless Chromium, exactly as Studio draws it.
+    card_designs_dir: str | None = None
 
     # --- ingestion ----------------------------------------------------------
     ingest_timeout_seconds: float = 10.0
@@ -129,6 +132,10 @@ class Settings(BaseSettings):
     # live: real provider adapters are used. Only switch after owner authorisation.
     publish_mode: Literal["dry_run", "live"] = "dry_run"
     publish_max_attempts: int = 5
+    # A delivery queued this long without a worker starting it is put back for another try...
+    publish_stuck_queued_minutes: int = Field(5, ge=1, le=120)
+    # ...unless it is already this late: then it waits for a person (Reschedule or Cancel).
+    publish_late_window_minutes: int = Field(30, ge=1, le=1440)
     publish_lease_seconds: int = 300
     publish_backoff_base_seconds: float = 30.0
     publish_backoff_cap_seconds: float = 1800.0
@@ -154,6 +161,27 @@ class Settings(BaseSettings):
     x_redirect_uri: str = ""
     # Space-separated. offline.access is needed for refresh tokens.
     x_scopes: str = "tweet.read tweet.write users.read media.write offline.access"
+    # --- X discovery (reading posts from monitored accounts; separate from X publishing) ----------
+    # App-only bearer token for GET /2/tweets/search/recent and user lookup. Read-only.
+    x_bearer_token_ref: str = "env:X_BEARER_TOKEN"
+    # Default for the automated polling switch until it is set from the API (the API wins once set).
+    x_discovery_enabled: bool = False
+    x_discovery_interval_minutes: int = Field(15, ge=1, le=1440)
+    # Spending guard: requests that could take today's (UTC) estimated spend past this are skipped.
+    x_discovery_daily_budget_usd: float = Field(1.0, ge=0)
+    # Estimated price per resource returned (pay-per-use). Check these against your X developer console.
+    x_cost_per_post_read_usd: float = Field(0.005, ge=0)
+    x_cost_per_user_read_usd: float = Field(0.010, ge=0)
+    # Posts asked for per request (X allows 10-100) and pages followed per account per run.
+    x_discovery_max_results: int = Field(10, ge=10, le=100)
+    x_discovery_max_pages: int = Field(2, ge=1, le=10)
+    # How far back an account's first collection looks (search/recent covers 7 days at most).
+    x_discovery_first_lookback_hours: int = Field(6, ge=1, le=168)
+    # Discovered post text is kept this long, then cleared (ids and links stay as provenance).
+    x_discovery_retention_days: int = Field(30, ge=1, le=365)
+    # Whether discovered post text may be given to the AI to extract facts (inference only, never
+    # training). Without it, X posts can still be grouped into stories but never drafted from.
+    x_discovery_allow_model_input: bool = True
     # Graph API version for every Meta call. META_GRAPH_API_VERSION (or the older META_GRAPH_VERSION).
     meta_graph_version: str = Field("v24.0", validation_alias=AliasChoices(
         "META_GRAPH_API_VERSION", "META_GRAPH_VERSION", "meta_graph_version"))

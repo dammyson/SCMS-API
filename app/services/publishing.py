@@ -40,6 +40,7 @@ from app.domain.states import (
     Decision,
     DeliveryState,
     RevisionState,
+    StoryState,
     check_transition,
 )
 from app.models import (
@@ -283,6 +284,21 @@ def _refresh_after_401(job: PublishJob, account_id: uuid.UUID, creds: AccountCre
     return True
 
 
+def _automated_story_changed(db: Session, job: PublishJob, rev: Revision) -> bool:
+    """A machine-approved post only goes out while its story is still verified."""
+    from app.models import Draft, Story, User
+    from app.services.automation import SYSTEM_EMAIL
+
+    if not job.created_by or job.kind != "standard":
+        return False
+    creator = db.get(User, job.created_by)
+    if not creator or creator.email != SYSTEM_EMAIL:
+        return False
+    draft = db.get(Draft, rev.draft_id)
+    story = db.get(Story, draft.story_id) if draft else None
+    return not story or story.state != StoryState.verified
+
+
 def _preflight(db: Session, job: PublishJob) -> tuple[SocialAccount, Revision, Variant] | None:
     acct = db.get(SocialAccount, job.account_id)
     if publishing_paused(db):
@@ -298,6 +314,10 @@ def _preflight(db: Session, job: PublishJob) -> tuple[SocialAccount, Revision, V
     if not valid_approval(db, rev) or rev.content_hash != job.approved_content_hash \
             or compute_revision_hash(db, rev) != job.approved_content_hash:
         _fail(db, job, "APPROVAL_INVALID", "Revision is no longer approved with the same content.")
+        return None
+    if _automated_story_changed(db, job, rev):
+        _fail(db, job, "AUTOMATION_STORY_CHANGED",
+              "Auto-post stopped: the story is no longer verified. Review it and retry if it still stands.")
         return None
     report = validate_revision(db, rev, for_publish=True)
     if not report.ok:
@@ -514,6 +534,41 @@ def expire_leases(db: Session) -> int:
         log.error("ALERT delivery_unknown", extra={"job_id": str(job.id), "alert": True, "reason": "lease_expired"})
         n += 1
     return n
+
+
+def recover_unsent(db: Session) -> dict:
+    """Deliveries left in 'queued' because their send task never ran (e.g. the worker lost its
+    database connection). Nothing was sent: a send always moves the job to 'publishing' first.
+
+    Recent ones go back to the schedule and are retried; ones already too late are parked in the
+    queue (scheduled, no send time) for a person to reschedule or cancel, never posted late."""
+    now = utcnow()
+    stuck = db.scalars(select(PublishJob).where(
+        PublishJob.state == DeliveryState.queued,
+        PublishJob.updated_at < now - timedelta(minutes=settings.publish_stuck_queued_minutes))
+        .with_for_update(skip_locked=True)).all()
+    retried = parked = 0
+    for job in stuck:
+        _transition(job, DeliveryState.scheduled)
+        due = job.scheduled_at if job.scheduled_at.tzinfo else job.scheduled_at.replace(tzinfo=now.tzinfo)
+        if due >= now - timedelta(minutes=settings.publish_late_window_minutes):
+            job.next_attempt_at = now
+            job.error_code, job.safe_error = None, None
+            retried += 1
+            action = "publish_job.requeued"
+        else:
+            job.next_attempt_at = None  # not sent automatically any more
+            job.error_code = "SEND_NOT_STARTED"
+            job.safe_error = (f"Was due {due:%d %b %H:%M} UTC but the worker never started sending it. "
+                              "Nothing was posted. Reschedule or cancel it.")
+            parked += 1
+            action = "publish_job.parked"
+            log.error("ALERT delivery_not_started", extra={"job_id": str(job.id), "alert": True})
+        audit(db, actor_id=None, action=action, entity_type="publish_job", entity_id=job.id,
+              summary={"platform": job.platform, "scheduled_at": due.isoformat()})
+    if retried:
+        emit(db, "publish.dispatch", {})
+    return {"requeued": retried, "parked": parked}
 
 
 # --- operator actions ------------------------------------------------------------------------

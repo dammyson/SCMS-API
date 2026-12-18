@@ -4,6 +4,7 @@
     python -m app.cli create-admin EMAIL         # prompts for a password (or BOOTSTRAP_ADMIN_PASSWORD)
     python -m app.cli demo                       # fictional demo league + fixture sources (non-prod)
     python -m app.cli starter-sources            # real free feeds (BBC, Sky, ESPN, football-data.org); demo off
+    python -m app.cli x-accounts                 # starter X accounts for discovery (disabled until verified)
     python -m app.cli meta-check                 # read-only Facebook/Instagram credential check (never posts)
     python -m app.cli meta-dry-run [REVISION_ID] # rehearse a Facebook/Instagram post; sends nothing
     python -m app.cli meta-connect               # register the .env Page + Instagram account for publishing
@@ -127,6 +128,16 @@ def cmd_starter_sources() -> None:
     print("done. Open Sources and click Sync now on each feed.")
 
 
+def cmd_x_accounts() -> None:
+    """Add the starter X accounts for discovery (disabled until verified and enabled)."""
+    from app.services.x_discovery import seed_default_accounts
+
+    with session_scope() as db:
+        added = seed_default_accounts(db)
+    print("added: " + (", ".join("@" + a for a in added) if added else "nothing (all there already)"))
+    print("Next: verify them (POST /api/v1/x/accounts/verify), then enable the ones you want.")
+
+
 def cmd_ensure_bucket() -> None:
     from app.storage.base import S3Storage, get_storage
 
@@ -181,7 +192,8 @@ def main(argv: list[str]) -> None:
         sys.exit(__doc__)
     cmd, *args = argv
     {"seed": cmd_seed, "create-admin": lambda: cmd_create_admin(*args), "demo": cmd_demo, "relay": cmd_relay,
-     "starter-sources": cmd_starter_sources, "meta-check": cmd_meta_check, "meta-connect": cmd_meta_connect,
+     "starter-sources": cmd_starter_sources, "x-accounts": cmd_x_accounts,
+     "meta-check": cmd_meta_check, "meta-connect": cmd_meta_connect,
      "meta-dry-run": lambda: cmd_meta_dry_run(*args),
      "ensure-bucket": cmd_ensure_bucket,
      "openapi": cmd_openapi}.get(cmd, lambda: sys.exit(__doc__))()

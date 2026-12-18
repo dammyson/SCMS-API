@@ -7,7 +7,19 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import accounts, admin, auth, catalog, drafts, me, media, publishing, sources, stories
+from app.api.routes import (
+    accounts,
+    admin,
+    auth,
+    catalog,
+    drafts,
+    me,
+    media,
+    publishing,
+    sources,
+    stories,
+    x_discovery,
+)
 from app.config import settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger, request_id_var, trace_id_var
@@ -61,7 +73,7 @@ def create_app() -> FastAPI:
         return response
 
     for r in (auth.router, me.router, sources.router, stories.router, drafts.router, publishing.router,
-              accounts.router, media.router, admin.router, catalog.router):
+              accounts.router, media.router, admin.router, catalog.router, x_discovery.router):
         app.include_router(r, prefix=settings.api_prefix)
     app.include_router(admin.health_router)
     return app

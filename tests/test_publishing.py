@@ -122,3 +122,70 @@ def test_dashboard_analytics_and_health(admin, editor, reviewer, publisher):
     assert d["deliveries_by_state"]["published"] == 1 and d["unknown_deliveries"] == 0
     h = admin.get("/health/integrations").json()
     assert h["publish_mode"] == "dry_run" and h["accounts"][0]["healthy"]
+
+
+def _stuck_queued(job_id: str, *, due_minutes_ago: int, queued_minutes_ago: int = 10):
+    """A delivery whose send task never ran (as when the worker loses its database connection)."""
+    import uuid as _uuid
+    from datetime import timedelta
+
+    from app.db import SessionLocal
+    from app.models import PublishJob
+    from app.models.base import utcnow
+
+    with SessionLocal() as db:
+        j = db.get(PublishJob, _uuid.UUID(job_id))
+        j.state = "queued"
+        j.scheduled_at = j.next_attempt_at = utcnow() - timedelta(minutes=due_minutes_ago)
+        db.commit()
+        db.execute(PublishJob.__table__.update().where(PublishJob.id == j.id)
+                   .values(updated_at=utcnow() - timedelta(minutes=queued_minutes_ago)))
+        db.commit()
+
+
+def test_stuck_queued_delivery_is_retried(admin, editor, reviewer, publisher):
+    from app.providers.mock import MockProvider
+    from app.workers.registry import execute, relay
+
+    rev = approved_revision(admin, editor, reviewer)
+    acct = connect(admin, "facebook")
+    job_id = publish(publisher, rev["id"], [acct["id"]], scheduled_at="2030-01-01T10:00:00Z").json()["jobs"][0]["id"]
+    _stuck_queued(job_id, due_minutes_ago=8)
+    execute("periodic.expire_leases", {})
+    relay()  # as the scheduler does after each periodic task
+    job = publisher.get(f"/publish-jobs/{job_id}").json()
+    assert job["state"] == "published", job
+    assert sum(len(v) for v in MockProvider.posts.values()) == 1  # sent once
+
+
+def test_recently_queued_delivery_is_left_alone(admin, editor, reviewer, publisher):
+    from app.workers.registry import execute
+
+    rev = approved_revision(admin, editor, reviewer)
+    acct = connect(admin, "facebook")
+    job_id = publish(publisher, rev["id"], [acct["id"]], scheduled_at="2030-01-01T10:00:00Z").json()["jobs"][0]["id"]
+    _stuck_queued(job_id, due_minutes_ago=1, queued_minutes_ago=1)  # a worker may be about to take it
+    execute("periodic.expire_leases", {})
+    assert publisher.get(f"/publish-jobs/{job_id}").json()["state"] == "queued"
+
+
+def test_late_stuck_delivery_waits_for_a_person(admin, editor, reviewer, publisher):
+    from app.providers.mock import MockProvider
+    from app.workers.registry import execute
+
+    rev = approved_revision(admin, editor, reviewer)
+    acct = connect(admin, "facebook")
+    job_id = publish(publisher, rev["id"], [acct["id"]], scheduled_at="2030-01-01T10:00:00Z").json()["jobs"][0]["id"]
+    _stuck_queued(job_id, due_minutes_ago=24 * 60)
+    execute("periodic.expire_leases", {})
+    execute("publish.dispatch", {})
+    job = publisher.get(f"/publish-jobs/{job_id}").json()
+    assert job["state"] == "scheduled" and job["error_code"] == "SEND_NOT_STARTED", job
+    assert "Nothing was posted" in job["safe_error"]
+    assert MockProvider.posts == {} or sum(len(v) for v in MockProvider.posts.values()) == 0
+    # a person can still reschedule it...
+    r = publisher.patch(f"/publish-jobs/{job_id}", {"expected_version": job["version"],
+                                                    "scheduled_at": "2030-01-02T10:00:00Z"})
+    assert r.status_code == 200, r.text
+    # ...or cancel it
+    assert publisher.post(f"/publish-jobs/{job_id}/cancel", {}).json()["state"] == "cancelled"

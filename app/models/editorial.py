@@ -83,6 +83,8 @@ class Draft(IdMixin, TimestampMixin, VersionMixin, Base):
     platforms: Mapped[list] = mapped_column(default=list)
     template_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("templates.id"))
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    # set when an automation rule created the draft; drives auto-submit / auto-approve / schedule
+    automation_rule_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("automation_rules.id"))
     latest_revision_no: Mapped[int] = mapped_column(Integer, default=0)
 
     revisions: Mapped[list[Revision]] = relationship(

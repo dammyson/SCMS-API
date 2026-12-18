@@ -69,6 +69,16 @@ class Normalized:
     meta: dict
 
 
+
+EXTERNAL_ID_MAX = 256  # source_items.external_id column size
+
+
+def _fit_external_id(ext: str | None) -> str | None:
+    """Feeds such as BBC use long tracking URLs as item ids; keep them unique and stable but short."""
+    if ext and len(ext) > EXTERNAL_ID_MAX:
+        return "sha256:" + sha256_hex(ext)
+    return ext
+
 def compute_rights(source: Source) -> tuple[dict, object]:
     policy = source.rights_policy or {}
     rights = {
@@ -153,7 +163,8 @@ def normalize(db: Session, source: Source, raw: RawItem) -> Normalized:
     family_key = sha256_hex(norm_head)[:32] if norm_head else content_hash[:32]
     entities, league_id = map_entities(db, source, raw)
     return Normalized(
-        external_id=raw.external_id, canonical_url=curl, content_hash=content_hash, family_key=family_key,
+        external_id=_fit_external_id(raw.external_id), canonical_url=curl, content_hash=content_hash,
+        family_key=family_key,
         headline=headline, excerpt=excerpt, rights=rights, retention_until=retention_until,
         entities=entities, league_id=league_id, meta=raw.metadata or {},
     )

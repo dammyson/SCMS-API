@@ -9,13 +9,13 @@ from sqlalchemy import select
 
 from app.api.deps import DB, get_or_404, require
 from app.core.audit import audit
-from app.core.errors import AppError, BadRequest, ValidationFailed, version_conflict
+from app.core.errors import AppError, BadRequest, Conflict, ValidationFailed, version_conflict
 from app.core.pagination import paginate
 from app.core.rbac import P
 from app.core.secrets import SecretError, validate_ref
-from app.domain.states import StoryState
+from app.domain.states import SourceKind, StoryState
 from app.ingest.adapters import AdapterError, get_adapter
-from app.models import Source, SourceItem, Story, StoryItem, User
+from app.models import Source, SourceItem, Story, StoryItem, User, XAccount
 from app.schemas import JobAccepted, ManualItemIn, Page, SourceIn, SourceItemOut, SourceOut, SourcePatch
 from app.services.ingestion import submit_manual_item
 from app.workers.registry import create_job, emit, relay_after_commit
@@ -126,11 +126,51 @@ def sync_source(source_id: uuid.UUID, db: DB, user: Annotated[User, Depends(requ
     s = get_or_404(db, Source, source_id, "Source")
     if s.kind == "manual":
         raise BadRequest("Manual sources are not synced.", code="SOURCE_NOT_SYNCABLE")
+    if s.kind == SourceKind.x:
+        return _sync_x_account(db, s, user)
     job = create_job(db, "source_sync", entity_type="source", entity_id=s.id, requested_by=user.id)
     emit(db, "source.sync", {"job_id": job.id, "source_id": s.id})
     db.commit()
     relay_after_commit()
     return JobAccepted(job_id=job.id)
+
+
+def _sync_x_account(db, s: Source, user: User) -> JobAccepted:
+    """"Sync now" on an X account: verify it on X first if it hasn't been (one user lookup), then
+    collect its new posts once. Enabling it (for automated polling) stays a separate choice."""
+    from app.services.x_discovery import verify_accounts
+
+    acct = db.scalar(select(XAccount).where(XAccount.source_id == s.id))
+    if not acct:
+        raise Conflict("This X account is no longer monitored.", code="X_ACCOUNT_REMOVED")
+    if acct.status != "verified":
+        try:
+            verify_accounts(db, [acct], actor_id=user.id)
+        except AppError:
+            db.rollback()
+            raise
+        db.commit()
+        if acct.status != "verified":
+            raise Conflict(f"@{acct.username} can't be collected: {acct.verification_error or acct.status}",
+                           code="X_ACCOUNT_NOT_VERIFIED")
+    job = create_job(db, "x_discovery", entity_type="source", entity_id=s.id, requested_by=user.id)
+    emit(db, "x.discover", {"job_id": job.id, "actor_id": user.id, "account_ids": [str(acct.id)],
+                            "include_disabled": True})
+    db.commit()
+    relay_after_commit()
+    return JobAccepted(job_id=job.id)
+
+
+@router.get("/ingest/schedule", summary="Pull schedule monitor",
+            description="Whether the scheduler is running, each feed's interval, last and next pull, pulls run vs "
+                        "expected and new items over 24 hours, pulls per hour, recent pulls, and X discovery.")
+def pull_schedule(db: DB, _: Annotated[User, Depends(require(P.sources_read))],
+                  runs: int = Query(default=20, ge=1, le=200)):
+    from app.services.ingest_monitor import schedule_overview
+
+    out = schedule_overview(db, runs=runs)
+    db.commit()  # x_discovery.status may create its flag row
+    return out
 
 
 @router.get("/source-items", response_model=Page[SourceItemOut])

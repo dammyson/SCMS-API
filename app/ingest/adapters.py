@@ -251,7 +251,19 @@ class ManualAdapter(SourceAdapter):
         return {"ok": True, "items_visible": 0, "note": "manual sources are fed via POST /source-items"}
 
 
-ADAPTERS = {"rss": RSSAdapter, "licensed_api": LicensedAPIAdapter, "manual": ManualAdapter}
+class XAccountAdapter(SourceAdapter):
+    """Sources of kind ``x`` are collected by X discovery (app/services/x_discovery.py), which
+    tracks per-account cursors, spending and rate limits. The generic sync doesn't call X."""
+
+    def fetch(self, cursor, since):
+        raise AdapterError("X accounts are collected by X discovery: use POST /x/discovery/run")
+
+    def test(self):
+        return {"ok": True, "items_visible": 0, "note": "verify X accounts with POST /x/accounts/verify"}
+
+
+ADAPTERS = {"rss": RSSAdapter, "licensed_api": LicensedAPIAdapter, "manual": ManualAdapter,
+            "x": XAccountAdapter}
 
 
 def get_adapter(db: Session, source: Source) -> SourceAdapter:

@@ -8,3 +8,6 @@ var/
 .pytest_cache/
 .ruff_cache/
 *.db
+
+# celery beat schedule state
+celerybeat-schedule*

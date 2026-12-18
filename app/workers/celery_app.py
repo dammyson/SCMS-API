@@ -34,6 +34,9 @@ celery_app.conf.update(
                              "args": ["publish.dispatch"], "options": {"queue": "publish"}},
         "schedule-sources": {"task": "app.workers.tasks.periodic", "schedule": 60.0,
                              "args": ["periodic.schedule_sources"], "options": {"queue": "ingest"}},
+        # does nothing until X discovery's automated monitoring is switched on; the interval is its own
+        "x-discovery": {"task": "app.workers.tasks.periodic", "schedule": 60.0,
+                        "args": ["periodic.x_discovery"], "options": {"queue": "ingest"}},
         "refresh-tokens": {"task": "app.workers.tasks.periodic", "schedule": 300.0,
                            "args": ["periodic.refresh_tokens"], "options": {"queue": "publish"}},
         "expire-leases": {"task": "app.workers.tasks.periodic", "schedule": 60.0,

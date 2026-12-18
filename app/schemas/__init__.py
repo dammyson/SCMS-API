@@ -752,6 +752,11 @@ class AutomationRulePatch(BaseModel):
     effective_at: datetime | None = None
 
 
+class AutopostIn(BaseModel):
+    enabled: bool
+    reason: str | None = Field(default=None, max_length=500)
+
+
 class AutomationRuleOut(ORM):
     id: uuid.UUID
     name: str
@@ -815,3 +820,122 @@ class BrandPatch(BaseModel):
             if not re.fullmatch(r"#[0-9A-Fa-f]{6}", c):
                 raise ValueError(f"color {k} must be #RRGGBB")
         return v
+
+
+# --- X discovery ----------------------------------------------------------------------------------
+
+class XAccountIn(BaseModel):
+    username: str = Field(min_length=1, max_length=16, examples=["FabrizioRomano"],
+                          description="X username, with or without @.")
+    tier: int = Field(default=3, ge=1, le=4, description="Source tier: 1 official, 2 licensed data, 3 media "
+                      "(default: facts need independent corroboration), 4 other.")
+    sport_id: uuid.UUID | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class XAccountPatch(BaseModel):
+    expected_version: int
+    username: str | None = Field(default=None, min_length=1, max_length=16,
+                                 description="Changing it means a different account: it must be verified again.")
+    enabled: bool | None = Field(default=None, description="Only verified, public accounts can be enabled.")
+    tier: int | None = Field(default=None, ge=1, le=4)
+    sport_id: uuid.UUID | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class XAccountOut(BaseModel):
+    id: uuid.UUID
+    username: str
+    profile_url: str
+    display_name: str | None
+    x_user_id: str | None
+    verified_type: str | None
+    protected: bool
+    status: Literal["pending", "verified", "not_found", "suspended", "protected", "error"]
+    verified_at: datetime | None
+    verification_error: str | None
+    enabled: bool
+    source_id: uuid.UUID
+    tier: int
+    sport_id: uuid.UUID | None
+    since_id: str | None
+    last_polled_at: datetime | None
+    last_error: str | None
+    notes: str | None
+    posts: int = 0
+    version: int
+    created_at: datetime
+
+
+class XAccountIds(BaseModel):
+    account_ids: list[uuid.UUID] | None = Field(default=None, description="Omit for all accounts.")
+
+
+class XVerifyResult(BaseModel):
+    id: uuid.UUID
+    username: str
+    status: str
+    display_name: str | None
+    verified_type: str | None
+    error: str | None
+
+
+class XPostOut(ORM):
+    id: uuid.UUID
+    post_id: str
+    account_id: uuid.UUID | None
+    author_id: str
+    author_name: str | None
+    author_username: str
+    text: str | None = Field(description="Cleared after the retention period (purged=true).")
+    url: str
+    lang: str | None
+    media: list[dict] = Field(description="References only; media is never downloaded or reused.")
+    has_media: bool
+    metrics: dict
+    published_at: datetime | None
+    discovered_at: datetime
+    source_item_id: uuid.UUID | None
+    story_id: uuid.UUID | None = None
+    purged: bool
+
+
+class XMonitoringIn(BaseModel):
+    enabled: bool
+    interval_minutes: int | None = Field(default=None, ge=1, le=1440)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class XMonitoringOut(BaseModel):
+    enabled: bool
+    set_by: Literal["switch", "env"]
+    interval_minutes: int
+    changed_by: str | None
+    changed_at: str | None
+    last_scheduled_run_at: datetime | None
+    next_run_at: datetime | None
+    paused_until: datetime | None
+    pause_reason: str | None
+
+
+class XUsage(BaseModel):
+    requests: int
+    posts_read: int
+    users_read: int
+    estimated_cost_usd: float
+    errors: int
+
+
+class XUsageDay(XUsage):
+    date: str
+
+
+class XDiscoveryStatus(BaseModel):
+    token_configured: bool
+    monitoring: XMonitoringOut
+    accounts: dict[str, int]
+    budget: dict[str, Any]
+    usage: dict[str, XUsage]
+    rate_limit: dict[str, Any]
+    recent_errors: list[dict[str, Any]]
+    posts: dict[str, int]

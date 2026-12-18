@@ -227,7 +227,16 @@ def generate_revision(db: Session, draft_id: uuid.UUID, job_id: uuid.UUID | None
                   "issues": [i["code"] for i in rev.validation["issues"]]}
     run.state, run.ended_at = "succeeded", utcnow()
     result = {"draft_id": draft.id, "revision_id": rev.id, "validation_ok": rev.validation["ok"]}
-    if tmpl_version_id:
+    from app.render import studio
+
+    if draft.automation_rule_id and studio.available():
+        # automated drafts get the app's own card designs, drawn as Studio draws them
+        from app.workers.registry import create_job, emit
+
+        job = create_job(db, "render", entity_type="revision", entity_id=rev.id)
+        emit(db, "revision.automated_card", {"job_id": job.id, "revision_id": rev.id})
+        result["render_job_id"] = job.id
+    elif tmpl_version_id:
         from app.services.rendering import auto_fields, enqueue_render
 
         fields = auto_fields(db, rev)

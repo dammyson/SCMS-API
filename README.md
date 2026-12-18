@@ -53,6 +53,57 @@ API docs: http://localhost:8000/api/v1/docs. Log in with `POST /api/v1/auth/logi
 To run background work in separate worker processes instead, install Redis, set `REDIS_URL` and
 `TASKS_EAGER=false`, then start `make worker` and `make beat` alongside `make run`.
 
+### Posting by itself
+
+The app only acts on its own when `make worker` and `make beat` are running (`TASKS_EAGER=false`):
+beat syncs due sources every minute and sends due posts every 15 seconds. The chain is
+source sync → story verified → automation rule → AI draft (+ card render) → per the rule's mode:
+
+| Rule mode | What happens |
+|---|---|
+| `auto_draft` | Draft is submitted and waits in review. |
+| `auto_publish` | Approved by the system **Automation** user and scheduled on every active account for the rule's platforms, `quotas.hold_minutes` later (default 30, 0 = now), spaced by `quotas.min_gap_minutes`. |
+
+`auto_publish` needs `AUTOMATION_AUTO_PUBLISH_ENABLED=true` **and** the Auto-posting switch on
+(`POST /api/v1/automation/autopost`). Switching it off cancels automated posts still on hold; while
+off, `auto_publish` rules fall back to review. A held post whose story is reopened or disputed fails
+with `AUTOMATION_STORY_CHANGED` instead of going out. Anything automation can't handle (policy
+failure, no active account) stays in review with an `automation.held` audit event.
+
+Cards: with `CARD_DESIGNS_DIR` set to the web app's build folder (`npm run build` → `dist`), the
+render worker opens the app's `/render` page in headless Chromium (no network) and draws the same
+SportFlux card Studio would pick for the story, at each platform's size. Rebuild the web app after
+changing a design. If the card can't be drawn (e.g. a fixture with no kickoff time) the draft is held
+rather than posted with a plain card. Without the setting, the plain server layouts are used.
+
+### Discovering news on X
+
+X discovery reads recent posts from monitored sports accounts with the X API v2
+(`GET /2/tweets/search/recent`, app bearer token `X_BEARER_TOKEN`) and feeds them into the same
+pipeline as RSS and licensed feeds. It never publishes; the X publishing integration is separate and
+unchanged. Endpoints are under `/api/v1/x` (Swagger tag **x-discovery**).
+
+1. Add accounts: `POST /x/accounts` (or `POST /x/accounts/defaults` / `python -m app.cli x-accounts`
+   for @espn, @SkySportsNews, @FabrizioRomano, @BleacherReport, @SportsCenter, @NBA, @NFL,
+   @ChampionsLeague). They start **disabled** and `pending`.
+2. Verify them on X: `POST /x/accounts/verify` (one user lookup). Only `verified`, public accounts can
+   be enabled: `PATCH /x/accounts/{id}` with `{"enabled": true}`.
+3. Collect: `POST /x/discovery/run` any time, or switch on automated polling with
+   `POST /x/discovery/monitoring {"enabled": true, "interval_minutes": 15}` (off by default; beat checks
+   every minute and runs when the interval is up).
+
+Each account asks only for posts newer than its last successful collection (`since_id`); posts are
+de-duplicated by id. Every call is logged with its estimated cost (`GET /x/discovery/status`,
+`GET /x/discovery/usage`): a call that could pass `X_DISCOVERY_DAILY_BUDGET_USD` today is skipped,
+a 429 pauses discovery until X's reset time, and exhausted credits pause it until the next UTC day.
+
+Each account is a source of kind `x` (tier 3 unless changed), so a post's facts need independent
+corroboration (or a tier 1-2 source) before anything is drafted. Drafts are written by the AI from the
+verified facts, not copied from posts (wording that copies a source is blocked), and are credited
+"Source: @account on X". Media is stored as references only and never reused. Stories that include
+X posts always go to review, even under an `auto_publish` rule. Post text is cleared after
+`X_DISCOVERY_RETENTION_DAYS`.
+
 ## Production-style setup
 
 Run the same commands on a server with PostgreSQL and Redis, behind a TLS reverse proxy, with

@@ -16,6 +16,10 @@ os.environ.update({
     "LLM_PROVIDER": "mock",
     "PUBLISH_MODE": "dry_run",
     "RENDER_ENGINE": "pillow",
+    "CARD_DESIGNS_DIR": "",  # tests never launch Chromium; card tests stub it
+    "AUTOMATION_AUTO_PUBLISH_ENABLED": "false",
+    "X_BEARER_TOKEN": "",  # X discovery tests use a fake X API
+    "X_DISCOVERY_ENABLED": "false",
     "PUBLISH_BACKOFF_BASE_SECONDS": "1",
     # never let a developer .env point tests at a real provider
     "OAUTH_LIVE_PLATFORMS": "[]",

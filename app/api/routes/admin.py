@@ -36,6 +36,7 @@ from app.schemas import (
     AutomationRuleIn,
     AutomationRuleOut,
     AutomationRulePatch,
+    AutopostIn,
     BrandOut,
     BrandPatch,
     InviteIn,
@@ -230,6 +231,20 @@ def patch_rule(rule_id: uuid.UUID, body: AutomationRulePatch, db: DB,
           summary={"changed": changes, "new_version": rule.version})
     db.commit()
     return rule
+
+
+@router.get("/automation/autopost")
+def get_autopost(db: DB, _: Annotated[User, Depends(require(P.automation_manage))]):
+    """The owner's master switch for auto-publishing, plus automated posts still waiting to go out."""
+    return {**automation.autopost_state(db), "pending_jobs": len(automation.pending_automated_jobs(db))}
+
+
+@router.post("/automation/autopost")
+def set_autopost(body: AutopostIn, db: DB, user: Annotated[User, Depends(require(P.automation_manage))]):
+    """Switch auto-publishing on or off. Off also cancels automated posts that have not been sent."""
+    out = automation.set_autopost(db, enabled=body.enabled, actor_id=user.id, reason=body.reason)
+    db.commit()
+    return out
 
 
 @router.post("/automation-rules/{rule_id}/simulate")

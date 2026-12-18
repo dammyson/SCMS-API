@@ -110,7 +110,8 @@ def submit_manual_item(db: Session, *, source_id: uuid.UUID, url: str, headline:
 def sources_due(db: Session) -> list[Source]:
     now = utcnow()
     out = []
-    for s in db.scalars(select(Source).where(Source.enabled.is_(True), Source.kind != SourceKind.manual)):
+    for s in db.scalars(select(Source).where(Source.enabled.is_(True),
+                                             Source.kind.notin_([SourceKind.manual, SourceKind.x]))):
         if s.last_synced_at is None or s.last_synced_at + timedelta(seconds=s.poll_seconds) <= now:
             out.append(s)
     return out

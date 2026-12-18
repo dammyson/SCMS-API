@@ -23,6 +23,7 @@ from app.models.publishing import (
     PublishJob,
     SocialAccount,
 )
+from app.models.x import XAccount, XApiCall, XPost
 
 __all__ = [
     "AIRun", "Approval", "Asset", "AuditEvent", "AutomationRule", "BackgroundJob", "Base",
@@ -30,5 +31,5 @@ __all__ = [
     "IdempotencyRecord", "IngestRun", "League", "MetricsSnapshot", "OAuthSession", "OutboxEvent",
     "Player", "PublishAttempt", "PublishJob", "Revision", "Role", "SecretRecord", "SocialAccount",
     "Source", "SourceItem", "Sport", "Story", "StoryItem", "SystemFlag", "Team", "Template",
-    "TemplateVersion", "User", "UserPermission", "UserRole", "Variant",
+    "TemplateVersion", "User", "UserPermission", "UserRole", "Variant", "XAccount", "XApiCall", "XPost",
 ]

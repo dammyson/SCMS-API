@@ -139,3 +139,12 @@ def test_private_addresses_blocked(monkeypatch):
 
 def test_canonical_url():
     assert canonical_url("HTTPS://Example.com/a/?utm_campaign=x&b=2&a=1#frag") == "https://example.com/a?a=1&b=2"
+
+
+def test_long_feed_item_ids_are_shortened_stably():
+    from app.ingest.normalize import EXTERNAL_ID_MAX, _fit_external_id
+
+    long_id = "https://www.bbc.co.uk/sport/football/articles/abc?at_medium=RSS&at_campaign=rss" + "x" * 300
+    out = _fit_external_id(long_id)
+    assert len(out) <= EXTERNAL_ID_MAX and out == _fit_external_id(long_id)
+    assert _fit_external_id("short-id") == "short-id" and _fit_external_id(None) is None

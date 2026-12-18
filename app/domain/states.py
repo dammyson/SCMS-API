@@ -15,6 +15,7 @@ class SourceKind(StrEnum):
     rss = "rss"
     licensed_api = "licensed_api"
     manual = "manual"
+    x = "x"  # a monitored X account, collected by X discovery (not the generic source sync)
 
 
 class ItemStatus(StrEnum):

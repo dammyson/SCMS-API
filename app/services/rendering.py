@@ -235,3 +235,55 @@ def save_studio_card(db: Session, rev: Revision, template_version_id: uuid.UUID,
     audit(db, actor_id=user_id, action="revision.card_saved", entity_type="revision", entity_id=rev.id,
           summary={"ratios": sorted(out), "template_version_id": str(tv.id)})
     return {"assets": out, "attached_to_revision": attached}
+
+
+# --- automated drafts: the app's own card designs --------------------------------------------
+
+def _claim_json(c: Claim) -> dict[str, Any]:
+    return {"id": str(c.id), "fact_key": c.fact_key, "claim_type": c.claim_type, "value_json": c.value_json or {},
+            "status": c.status, "confidence": c.confidence, "contradiction": c.contradiction, "label": c.label,
+            "decided_by": str(c.decided_by) if c.decided_by else None, "decision_reason": None, "version": 1,
+            "evidence": []}
+
+
+def _card_brand(db: Session) -> dict[str, Any]:
+    from app.services.editorial import get_brand
+
+    b = get_brand(db)
+    c = b.colors or {}
+    # "paper" is only written by Brand Settings' card colours (see the web app's toBrand).
+    colours = ({"ink": c["primary"], "accent": c["accent"], "paper": c["paper"]}
+               if c.get("paper") and c.get("primary") and c.get("accent") else None)
+    return {"name": b.name, "colours": colours}
+
+
+def draw_automated_card(db: Session, revision_id: uuid.UUID) -> dict:
+    """Give an automated draft the card a person would get in Studio (the SportFlux designs).
+
+    Raises :class:`app.render.studio.CardError` when the card can't be drawn."""
+    from app.models import Draft, Story, Template
+    from app.render import studio
+
+    rev = db.get(Revision, revision_id)
+    if not rev or rev.state != RevisionState.draft or rev.author_id is not None:
+        return {"skipped": "revision is no longer an untouched generated draft"}
+    draft = db.get(Draft, rev.draft_id)
+    story = db.get(Story, draft.story_id)
+    claims = db.scalars(select(Claim).where(Claim.story_id == story.id)).all()
+    ratios = sorted({PLATFORM_RATIO.get(v.platform, "1:1") for v in rev.variants})
+    template_id, fields, images = studio.draw_cards(
+        {"created_at": story.created_at.isoformat(), "claims": [_claim_json(c) for c in claims]},
+        rev.headline, _card_brand(db), ratios)
+    tmpl = db.scalar(select(Template).where(Template.slug == f"{template_id}_v1"))
+    if not tmpl or not tmpl.versions:
+        raise studio.CardError(f"The {template_id} design has no template on the server.")
+    tv = tmpl.versions[-1]
+    clean = {r: strip_and_encode(Image.open(io.BytesIO(png))) for r, png in images.items()}
+    out = {r: store_render(db, rev, tv, r, png, [], None, {"renderer": "studio-auto", "fields": fields})
+           for r, png in clean.items()}
+    draft.template_id = tmpl.id
+    attached = attach_renders(db, rev, tv, out)
+    audit(db, actor_id=None, action="revision.card_saved", entity_type="revision", entity_id=rev.id,
+          summary={"ratios": sorted(out), "template_version_id": str(tv.id), "template": tmpl.slug,
+                   "automated": True})
+    return {"assets": out, "template": tmpl.slug, "attached_to_revision": attached}
